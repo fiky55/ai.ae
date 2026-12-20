@@ -1,0 +1,4 @@
+project_id = "ai-ae"
+
+[functions.ai-proxy]
+verify_jwt = false

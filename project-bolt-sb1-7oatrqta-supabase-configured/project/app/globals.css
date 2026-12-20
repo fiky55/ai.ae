@@ -1,0 +1,132 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --foreground-rgb: 237, 240, 245;
+  --background-start-rgb: 7, 9, 14;
+  --background-end-rgb: 7, 9, 14;
+}
+
+@layer base {
+  :root {
+    --background: 220 27% 4%;
+    --foreground: 214 25% 93%;
+    --card: 221 24% 7%;
+    --card-foreground: 214 25% 93%;
+    --popover: 221 24% 7%;
+    --popover-foreground: 214 25% 93%;
+    --primary: 165 85% 42%;
+    --primary-foreground: 160 100% 6%;
+    --secondary: 219 20% 13%;
+    --secondary-foreground: 214 25% 93%;
+    --muted: 219 20% 12%;
+    --muted-foreground: 215 14% 62%;
+    --accent: 190 90% 40%;
+    --accent-foreground: 200 100% 6%;
+    --destructive: 0 78% 55%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 219 18% 15%;
+    --input: 219 18% 16%;
+    --ring: 165 85% 42%;
+    --chart-1: 165 85% 42%;
+    --chart-2: 190 90% 45%;
+    --chart-3: 45 90% 60%;
+    --chart-4: 12 80% 58%;
+    --chart-5: 280 65% 62%;
+    --radius: 0.75rem;
+  }
+  .dark {
+    --background: 220 27% 4%;
+    --foreground: 214 25% 93%;
+    --card: 221 24% 7%;
+    --card-foreground: 214 25% 93%;
+    --popover: 221 24% 7%;
+    --popover-foreground: 214 25% 93%;
+    --primary: 165 85% 42%;
+    --primary-foreground: 160 100% 6%;
+    --secondary: 219 20% 13%;
+    --secondary-foreground: 214 25% 93%;
+    --muted: 219 20% 12%;
+    --muted-foreground: 215 14% 62%;
+    --accent: 190 90% 40%;
+    --accent-foreground: 200 100% 6%;
+    --destructive: 0 78% 55%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 219 18% 15%;
+    --input: 219 18% 16%;
+    --ring: 165 85% 42%;
+    --chart-1: 165 85% 42%;
+    --chart-2: 190 90% 45%;
+    --chart-3: 45 90% 60%;
+    --chart-4: 12 80% 58%;
+    --chart-5: 280 65% 62%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+}
+
+body {
+  background-image: radial-gradient(ellipse 80% 50% at 50% -20%, rgba(20, 184, 166, 0.08), transparent);
+  min-height: 100vh;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: hsl(219 18% 18%);
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: hsl(219 18% 26%);
+}
+
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-up {
+  animation: fade-up 0.35s ease-out both;
+}
+
+@keyframes pulse-dot {
+  0%,
+  80%,
+  100% {
+    opacity: 0.3;
+    transform: scale(0.8);
+  }
+  40% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.typing-dot {
+  animation: pulse-dot 1.2s ease-in-out infinite;
+}
+.typing-dot:nth-child(2) {
+  animation-delay: 0.2s;
+}
+.typing-dot:nth-child(3) {
+  animation-delay: 0.4s;
+}
