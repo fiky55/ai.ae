@@ -41,6 +41,15 @@ Deno.serve(async (req: Request) => {
   }
 
   try {
+    if (req.method !== "POST") {
+      return json({ error: "Gunakan metode POST." }, 405);
+    }
+
+    const contentType = req.headers.get("content-type") ?? "";
+    if (!contentType.toLowerCase().includes("application/json")) {
+      return json({ error: "Content-Type harus application/json." }, 400);
+    }
+
     const apiKey = Deno.env.get("GEMINI_API_KEY");
     if (!apiKey) {
       return json(
