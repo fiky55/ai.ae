@@ -75,9 +75,27 @@ export default function ChatPage() {
       .insert({})
       .select()
       .single();
-    if (err || !data) return;
+    if (err || !data) {
+      console.error('Failed to create chat session:', err);
+      const localSession: ChatSession = {
+        id: `local-${crypto.randomUUID()}`,
+        title: 'Percakapan baru',
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      };
+      setSessions((prev) => [localSession, ...prev]);
+      setActiveId(localSession.id);
+      setMessages([]);
+      setError(
+        err?.message
+          ? `Chat lokal aktif, tetapi percakapan tidak tersimpan: ${err.message}`
+          : 'Chat lokal aktif, tetapi percakapan tidak tersimpan.',
+      );
+      return;
+    }
     setSessions((prev) => [data, ...prev]);
     setActiveId(data.id);
+    setError(null);
   }
 
   async function deleteSession(id: string) {
@@ -112,26 +130,50 @@ export default function ChatPage() {
         .select()
         .single();
       if (err || !data) {
-        setError('Gagal membuat percakapan baru.');
-        setBusy(false);
-        return;
+        console.error('Failed to persist chat session:', err);
+        sessionId = `local-${crypto.randomUUID()}`;
+        setActiveId(sessionId);
+        setSessions((prev) => [
+          {
+            id: sessionId!,
+            title: 'Percakapan baru',
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          },
+          ...prev,
+        ]);
+        setError(
+          err?.message
+            ? `Mode chat lokal: ${err.message}`
+            : 'Mode chat lokal: riwayat tidak bisa disimpan.',
+        );
+      } else {
+        sessionId = data.id;
+        setSessions((prev) => [data, ...prev]);
+        setActiveId(data.id);
       }
-      sessionId = data.id;
-      setSessions((prev) => [data, ...prev]);
-      setActiveId(data.id);
     }
+    const resolvedSessionId = sessionId as string;
 
     const { data: userMsg, error: userErr } = await supabase
       .from('chat_messages')
-      .insert({ session_id: sessionId, role: 'user', content: prompt })
+      .insert({ session_id: resolvedSessionId, role: 'user', content: prompt })
       .select()
       .single();
+    let userMessage: ChatMessage;
     if (userErr || !userMsg) {
-      setError('Gagal menyimpan pesan.');
-      setBusy(false);
-      return;
+      console.error('Failed to persist user message:', userErr);
+      userMessage = {
+        id: `tmp-user-${Date.now()}`,
+        session_id: resolvedSessionId,
+        role: 'user',
+        content: prompt,
+        created_at: new Date().toISOString(),
+      };
+    } else {
+      userMessage = userMsg;
     }
-    setMessages((prev) => [...prev, userMsg]);
+    setMessages((prev) => [...prev, userMessage]);
 
     const history = messages.map((m) => ({ role: m.role, content: m.content }));
     const result = await callAiProxy('chat', { prompt, history, system: CHAT_SYSTEM });
@@ -144,7 +186,7 @@ export default function ChatPage() {
 
     const { data: aiMsg, error: aiErr } = await supabase
       .from('chat_messages')
-      .insert({ session_id: sessionId, role: 'assistant', content: result.text })
+      .insert({ session_id: resolvedSessionId, role: 'assistant', content: result.text })
       .select()
       .single();
 
@@ -155,7 +197,7 @@ export default function ChatPage() {
         ...prev,
         {
           id: `tmp-${Date.now()}`,
-          session_id: sessionId!,
+          session_id: resolvedSessionId,
           role: 'assistant',
           content: result.text!,
           created_at: new Date().toISOString(),
@@ -166,7 +208,8 @@ export default function ChatPage() {
     await supabase
       .from('chat_sessions')
       .update({ updated_at: new Date().toISOString() })
-      .eq('id', sessionId);
+      .eq('id', resolvedSessionId);
+    setError(null);
     setBusy(false);
   }
 
