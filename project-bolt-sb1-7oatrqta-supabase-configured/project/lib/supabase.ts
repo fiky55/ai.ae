@@ -69,31 +69,61 @@ export async function callAiProxy(
   payload: Record<string, unknown>,
 ): Promise<ProxyResponse> {
   try {
-    const { data, error } = await supabase.functions.invoke(
-      'ai-proxy',
-      {
-        body: {
-          task,
-          ...payload,
-        },
-      },
-    );
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const key =
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??
+      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 
-    if (error) {
-      console.error('AI Proxy Error:', error);
-
+    if (!url || !key) {
       return {
-        error: error.message || 'Gagal menghubungkan ke server AI.',
+        error: 'Konfigurasi Supabase belum lengkap. Tambahkan URL dan anon key proyek.',
       };
     }
 
-    if (!data) {
+    const response = await fetch(`${url.replace(/\/$/, '')}/functions/v1/ai-proxy`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        apikey: key,
+        Authorization: `Bearer ${key}`,
+      },
+      body: JSON.stringify({
+        task,
+        ...payload,
+      }),
+    });
+
+    const responseText = await response.text();
+    let data: ProxyResponse & { message?: string } = {};
+
+    if (responseText) {
+      try {
+        data = JSON.parse(responseText) as ProxyResponse & { message?: string };
+      } catch {
+        return {
+          error: responseText || 'Server AI mengirim respons yang tidak valid.',
+        };
+      }
+    }
+
+    if (!response.ok) {
+      console.error('AI Proxy Error:', response.status, data);
+      return {
+        error:
+          data.error ||
+          data.message ||
+          `Gagal menghubungkan ke server AI (${response.status}).`,
+      };
+    }
+
+    if (!data || (!data.text && !data.imageUrl && !data.videoUrl && !data.error)) {
       return {
         error: 'Server AI tidak memberikan respons.',
       };
     }
 
-    return data as ProxyResponse;
+    return data;
 
   } catch (err) {
     console.error('AI Proxy Network Error:', err);

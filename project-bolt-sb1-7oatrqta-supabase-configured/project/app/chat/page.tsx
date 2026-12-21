@@ -19,6 +19,7 @@ import {
 import { cn } from '@/lib/utils';
 import {
   callAiProxy,
+  supabase,
   type ChatSession,
   type ChatMessage,
 } from '@/lib/supabase';
@@ -140,45 +141,123 @@ export default function ChatPage() {
       ]);
     }
 
-    const resolvedSessionId = sessionId;
-    const userMessage: ChatMessage = {
-      id: `tmp-user-${Date.now()}`,
-      session_id: resolvedSessionId,
-      role: 'user',
-      content: prompt,
-      created_at: new Date().toISOString(),
-    };
-    setMessages((prev) => [...prev, userMessage]);
+    try {
+      let resolvedSessionId = sessionId;
 
-    const history = messages.map((m) => ({ role: m.role, content: m.content }));
-    const result = await callAiProxy('chat', { prompt, history, system: CHAT_SYSTEM });
+      if (resolvedSessionId.startsWith('local-')) {
+        const { data: session, error: sessionError } = await supabase
+          .from('chat_sessions')
+          .insert({ title: prompt.slice(0, 60) || 'Percakapan baru' })
+          .select('id, title, created_at, updated_at')
+          .single();
 
-    if (result.error || !result.text) {
-      setError(result.error ?? 'AI tidak menjawab. Coba lagi.');
+        if (sessionError) throw sessionError;
+        resolvedSessionId = session.id;
+        setActiveId(session.id);
+        setSessions((prev) =>
+          prev.map((item) =>
+            item.id === sessionId
+              ? { ...session, title: session.title }
+              : item,
+          ),
+        );
+
+        if (messages.length > 0) {
+          const { data: savedHistory, error: historyError } = await supabase
+            .from('chat_messages')
+            .insert(
+              messages.map((message) => ({
+                session_id: resolvedSessionId,
+                role: message.role,
+                content: message.content,
+              })),
+            )
+            .select('id, session_id, role, content, created_at');
+          if (historyError) throw historyError;
+          if (savedHistory) setMessages(savedHistory as ChatMessage[]);
+        }
+      }
+
+      const { data: savedUserMessage, error: userMessageError } = await supabase
+        .from('chat_messages')
+        .insert({
+          session_id: resolvedSessionId,
+          role: 'user',
+          content: prompt,
+        })
+        .select('id, session_id, role, content, created_at')
+        .single();
+
+      if (userMessageError) throw userMessageError;
+      setMessages((prev) => [...prev, savedUserMessage as ChatMessage]);
+
+      const history = messages.map((message) => ({
+        role: message.role,
+        content: message.content,
+      }));
+      const result = await callAiProxy('chat', {
+        prompt,
+        history,
+        system: CHAT_SYSTEM,
+      });
+
+      if (result.error || !result.text) {
+        setError(result.error ?? 'AI tidak menjawab. Coba lagi.');
+        return;
+      }
+
+      const { data: savedAssistantMessage, error: assistantMessageError } =
+        await supabase
+          .from('chat_messages')
+          .insert({
+            session_id: resolvedSessionId,
+            role: 'assistant',
+            content: result.text,
+          })
+          .select('id, session_id, role, content, created_at')
+          .single();
+
+      if (assistantMessageError) {
+        setError(`Jawaban AI diterima, tetapi gagal disimpan: ${assistantMessageError.message}`);
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `tmp-assistant-${Date.now()}`,
+            session_id: resolvedSessionId,
+            role: 'assistant',
+            content: result.text!,
+            created_at: new Date().toISOString(),
+          },
+        ]);
+      } else {
+        setMessages((prev) => [
+          ...prev,
+          savedAssistantMessage as ChatMessage,
+        ]);
+      }
+
+      const updatedAt = new Date().toISOString();
+      await supabase
+        .from('chat_sessions')
+        .update({ updated_at: updatedAt })
+        .eq('id', resolvedSessionId);
+      setSessions((prev) =>
+        prev.map((session) =>
+          session.id === resolvedSessionId
+            ? { ...session, updated_at: updatedAt }
+            : session,
+        ),
+      );
+    } catch (sendError) {
+      console.error('Chat persistence error:', sendError);
+      setError(
+        sendError instanceof Error
+          ? `Gagal menyimpan pesan ke Supabase: ${sendError.message}`
+          : 'Gagal menyimpan pesan ke Supabase.',
+      );
+    } finally {
       setBusy(false);
-      return;
     }
-
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: `tmp-${Date.now()}`,
-        session_id: resolvedSessionId,
-        role: 'assistant',
-        content: result.text!,
-        created_at: new Date().toISOString(),
-      },
-    ]);
-    const updatedAt = new Date().toISOString();
-    setSessions((prev) =>
-      prev.map((session) =>
-        session.id === resolvedSessionId
-          ? { ...session, updated_at: updatedAt }
-          : session,
-      ),
-    );
-    setError(null);
-    setBusy(false);
   }
 
   return (

@@ -49,9 +49,25 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    const body = await req.json().catch(() => null);
+    let body: Record<string, unknown> | null = null;
+    const contentType = req.headers.get("content-type") ?? "";
+
+    if (contentType.includes("application/json")) {
+      const rawBody = await req.text();
+      if (rawBody) {
+        try {
+          const parsed = JSON.parse(rawBody);
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+            body = parsed as Record<string, unknown>;
+          }
+        } catch {
+          return json({ error: "Request body must contain valid JSON." }, 400);
+        }
+      }
+    }
+
     if (!body || typeof body.task !== "string") {
-      return json({ error: "Permintaan tidak valid." }, 400);
+      return json({ error: "Permintaan tidak valid. Kirim body JSON yang berisi task." }, 400);
     }
 
     const task = body.task as string;
@@ -98,6 +114,24 @@ Deno.serve(async (req: Request) => {
       if (!prompt || typeof prompt !== "string") {
         return json({ error: "Pesan kosong." }, 400);
       }
+      if (system !== undefined && typeof system !== "string") {
+        return json({ error: "System instruction tidak valid." }, 400);
+      }
+      if (history !== undefined) {
+        if (!Array.isArray(history)) {
+          return json({ error: "Riwayat chat tidak valid." }, 400);
+        }
+        const invalidHistory = history.some(
+          (message) =>
+            !message ||
+            typeof message !== "object" ||
+            (message.role !== "user" && message.role !== "assistant") ||
+            typeof message.content !== "string",
+        );
+        if (invalidHistory) {
+          return json({ error: "Riwayat chat tidak valid." }, 400);
+        }
+      }
 
       const contents: { role: string; parts: Part[] }[] = (history ?? [])
         .slice(-20)
@@ -130,6 +164,9 @@ Deno.serve(async (req: Request) => {
       const { prompt, image } = body as { prompt: string; image?: string };
       if (!prompt || typeof prompt !== "string") {
         return json({ error: "Instruksi kosong." }, 400);
+      }
+      if (image !== undefined && typeof image !== "string") {
+        return json({ error: "Format gambar tidak didukung." }, 400);
       }
 
       const parts: Part[] = [{ text: prompt }];
@@ -179,6 +216,9 @@ Deno.serve(async (req: Request) => {
       };
       if (!prompt || typeof prompt !== "string") {
         return json({ error: "Prompt video kosong." }, 400);
+      }
+      if (image !== undefined && typeof image !== "string") {
+        return json({ error: "Format gambar video tidak didukung." }, 400);
       }
       const secs = Math.min(Math.max(Number(duration) || 5, 3), 10);
 
