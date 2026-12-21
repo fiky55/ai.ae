@@ -18,7 +18,6 @@ import {
 } from '@/components/ui/alert-dialog';
 import { cn } from '@/lib/utils';
 import {
-  supabase,
   callAiProxy,
   type ChatSession,
   type ChatMessage,
@@ -38,16 +37,14 @@ export default function ChatPage() {
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    (async () => {
-      const { data } = await supabase
-        .from('chat_sessions')
-        .select('*')
-        .order('updated_at', { ascending: false })
-        .limit(50);
-      const rows = data ?? [];
+    try {
+      const saved = localStorage.getItem('ai-ae-chat-sessions');
+      const rows = saved ? (JSON.parse(saved) as ChatSession[]) : [];
       setSessions(rows);
       if (rows.length > 0) setActiveId(rows[0].id);
-    })();
+    } catch {
+      setSessions([]);
+    }
   }, []);
 
   useEffect(() => {
@@ -55,51 +52,54 @@ export default function ChatPage() {
       setMessages([]);
       return;
     }
-    (async () => {
-      const { data } = await supabase
-        .from('chat_messages')
-        .select('*')
-        .eq('session_id', activeId)
-        .order('created_at', { ascending: true });
-      setMessages(data ?? []);
-    })();
+    try {
+      const saved = localStorage.getItem(`ai-ae-chat-messages-${activeId}`);
+      setMessages(saved ? (JSON.parse(saved) as ChatMessage[]) : []);
+    } catch {
+      setMessages([]);
+    }
   }, [activeId]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('ai-ae-chat-sessions', JSON.stringify(sessions));
+    } catch {
+      // Chat remains usable when storage is unavailable.
+    }
+  }, [sessions]);
+
+  useEffect(() => {
+    if (!activeId) return;
+    try {
+      localStorage.setItem(
+        `ai-ae-chat-messages-${activeId}`,
+        JSON.stringify(messages),
+      );
+    } catch {
+      // Chat remains usable when storage is unavailable.
+    }
+  }, [activeId, messages]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, busy]);
 
-  async function newSession() {
-    const { data, error: err } = await supabase
-      .from('chat_sessions')
-      .insert({})
-      .select()
-      .single();
-    if (err || !data) {
-      console.error('Failed to create chat session:', err);
-      const localSession: ChatSession = {
-        id: `local-${crypto.randomUUID()}`,
-        title: 'Percakapan baru',
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      };
-      setSessions((prev) => [localSession, ...prev]);
-      setActiveId(localSession.id);
-      setMessages([]);
-      setError(
-        err?.message
-          ? `Chat lokal aktif, tetapi percakapan tidak tersimpan: ${err.message}`
-          : 'Chat lokal aktif, tetapi percakapan tidak tersimpan.',
-      );
-      return;
-    }
-    setSessions((prev) => [data, ...prev]);
-    setActiveId(data.id);
+  function newSession() {
+    const now = new Date().toISOString();
+    const localSession: ChatSession = {
+      id: `local-${crypto.randomUUID()}`,
+      title: 'Percakapan baru',
+      created_at: now,
+      updated_at: now,
+    };
+    setSessions((prev) => [localSession, ...prev]);
+    setActiveId(localSession.id);
+    setMessages([]);
     setError(null);
   }
 
-  async function deleteSession(id: string) {
-    await supabase.from('chat_sessions').delete().eq('id', id);
+  function deleteSession(id: string) {
+    localStorage.removeItem(`ai-ae-chat-messages-${id}`);
     setSessions((prev) => {
       const next = prev.filter((s) => s.id !== id);
       if (activeId === id) setActiveId(next[0]?.id ?? null);
@@ -107,8 +107,10 @@ export default function ChatPage() {
     });
   }
 
-  async function clearAll() {
-    await supabase.from('chat_sessions').delete().neq('id', '00000000-0000-0000-0000-000000000000');
+  function clearAll() {
+    sessions.forEach((session) => {
+      localStorage.removeItem(`ai-ae-chat-messages-${session.id}`);
+    });
     setSessions([]);
     setActiveId(null);
     setMessages([]);
@@ -124,55 +126,28 @@ export default function ChatPage() {
 
     let sessionId = activeId;
     if (!sessionId) {
-      const { data, error: err } = await supabase
-        .from('chat_sessions')
-        .insert({})
-        .select()
-        .single();
-      if (err || !data) {
-        console.error('Failed to persist chat session:', err);
-        sessionId = `local-${crypto.randomUUID()}`;
-        setActiveId(sessionId);
-        setSessions((prev) => [
-          {
-            id: sessionId!,
-            title: 'Percakapan baru',
-            created_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-          },
-          ...prev,
-        ]);
-        setError(
-          err?.message
-            ? `Mode chat lokal: ${err.message}`
-            : 'Mode chat lokal: riwayat tidak bisa disimpan.',
-        );
-      } else {
-        sessionId = data.id;
-        setSessions((prev) => [data, ...prev]);
-        setActiveId(data.id);
-      }
+      const now = new Date().toISOString();
+      sessionId = `local-${crypto.randomUUID()}`;
+      setActiveId(sessionId);
+      setSessions((prev) => [
+        {
+          id: sessionId!,
+          title: 'Percakapan baru',
+          created_at: now,
+          updated_at: now,
+        },
+        ...prev,
+      ]);
     }
-    const resolvedSessionId = sessionId as string;
 
-    const { data: userMsg, error: userErr } = await supabase
-      .from('chat_messages')
-      .insert({ session_id: resolvedSessionId, role: 'user', content: prompt })
-      .select()
-      .single();
-    let userMessage: ChatMessage;
-    if (userErr || !userMsg) {
-      console.error('Failed to persist user message:', userErr);
-      userMessage = {
-        id: `tmp-user-${Date.now()}`,
-        session_id: resolvedSessionId,
-        role: 'user',
-        content: prompt,
-        created_at: new Date().toISOString(),
-      };
-    } else {
-      userMessage = userMsg;
-    }
+    const resolvedSessionId = sessionId;
+    const userMessage: ChatMessage = {
+      id: `tmp-user-${Date.now()}`,
+      session_id: resolvedSessionId,
+      role: 'user',
+      content: prompt,
+      created_at: new Date().toISOString(),
+    };
     setMessages((prev) => [...prev, userMessage]);
 
     const history = messages.map((m) => ({ role: m.role, content: m.content }));
@@ -184,31 +159,24 @@ export default function ChatPage() {
       return;
     }
 
-    const { data: aiMsg, error: aiErr } = await supabase
-      .from('chat_messages')
-      .insert({ session_id: resolvedSessionId, role: 'assistant', content: result.text })
-      .select()
-      .single();
-
-    if (!aiErr && aiMsg) {
-      setMessages((prev) => [...prev, aiMsg]);
-    } else {
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `tmp-${Date.now()}`,
-          session_id: resolvedSessionId,
-          role: 'assistant',
-          content: result.text!,
-          created_at: new Date().toISOString(),
-        },
-      ]);
-    }
-
-    await supabase
-      .from('chat_sessions')
-      .update({ updated_at: new Date().toISOString() })
-      .eq('id', resolvedSessionId);
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: `tmp-${Date.now()}`,
+        session_id: resolvedSessionId,
+        role: 'assistant',
+        content: result.text!,
+        created_at: new Date().toISOString(),
+      },
+    ]);
+    const updatedAt = new Date().toISOString();
+    setSessions((prev) =>
+      prev.map((session) =>
+        session.id === resolvedSessionId
+          ? { ...session, updated_at: updatedAt }
+          : session,
+      ),
+    );
     setError(null);
     setBusy(false);
   }
