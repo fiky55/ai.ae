@@ -64,17 +64,43 @@ export async function callAiProxy(
   task: 'chat' | 'generate-image' | 'generate-video' | 'edit-photo',
   payload: Record<string, unknown>,
 ): Promise<ProxyResponse> {
-  const res = await fetch(AI_PROXY_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ task, ...payload }),
-  });
-  if (!res.ok && res.status !== 429 && res.status !== 400 && res.status !== 502) {
-    return { error: `Permintaan gagal (${res.status}).` };
+  try {
+    const { data, error } = await supabase.functions.invoke(
+      'ai-proxy',
+      {
+        body: {
+          task,
+          ...payload,
+        },
+      },
+    );
+
+    if (error) {
+      console.error('AI Proxy Error:', error);
+
+      return {
+        error: error.message || 'Gagal menghubungkan ke server AI.',
+      };
+    }
+
+    if (!data) {
+      return {
+        error: 'Server AI tidak memberikan respons.',
+      };
+    }
+
+    return data as ProxyResponse;
+
+  } catch (err) {
+    console.error('AI Proxy Network Error:', err);
+
+    return {
+      error:
+        err instanceof Error
+          ? err.message
+          : 'Terjadi kesalahan koneksi ke server AI.',
+    };
   }
-  const data = await res.json().catch(() => null);
-  if (!data) return { error: 'Respons server tidak valid.' };
-  return data as ProxyResponse;
 }
 
 export function fileToDataUrl(file: File): Promise<string> {
