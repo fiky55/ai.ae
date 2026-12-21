@@ -1,7 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 
 const supabaseUrl =
-  process.env.NEXT_PUBLIC_SUPABASE_URL ?? 'https://placeholder.supabase.co';
+  (process.env.NEXT_PUBLIC_SUPABASE_URL ?? 'https://placeholder.supabase.co').replace(/\/$/, '');
 const supabaseKey =
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??
   process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ??
@@ -9,7 +9,7 @@ const supabaseKey =
 
 export const supabase = createClient(supabaseUrl, supabaseKey);
 
-export const AI_PROXY_URL = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/ai-proxy`;
+export const AI_PROXY_URL = `${supabaseUrl}/functions/v1/ai-proxy`;
 
 export type ChatRole = 'user' | 'assistant';
 
@@ -69,22 +69,38 @@ export async function callAiProxy(
   payload: Record<string, unknown>,
 ): Promise<ProxyResponse> {
   try {
-    const { data, error } = await supabase.functions.invoke(
-      'ai-proxy',
-      {
-        body: {
-          task,
-          ...payload,
-        },
-      },
-    );
-
-    if (error) {
-      console.error('AI Proxy Error:', error);
-
+    if (supabaseUrl.includes('placeholder.supabase.co') || supabaseKey.startsWith('placeholder-')) {
       return {
-        error: error.message || 'Gagal menghubungkan ke server AI.',
+        error: 'Konfigurasi Supabase belum lengkap. Tambahkan NEXT_PUBLIC_SUPABASE_URL dan NEXT_PUBLIC_SUPABASE_ANON_KEY.',
       };
+    }
+
+    const response = await fetch(AI_PROXY_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'Authorization': `Bearer ${supabaseKey}`,
+        'apikey': supabaseKey,
+      },
+      body: JSON.stringify({
+        task,
+        ...payload,
+      }),
+    });
+
+    const raw = await response.text();
+    let data: ProxyResponse | null = null;
+    try {
+      data = raw ? JSON.parse(raw) as ProxyResponse : null;
+    } catch {
+      data = null;
+    }
+
+    if (!response.ok) {
+      const message = data?.error || raw || `Gagal menghubungkan ke server AI (${response.status}).`;
+      console.error('AI Proxy Error:', response.status, message);
+      return { error: message };
     }
 
     if (!data) {
